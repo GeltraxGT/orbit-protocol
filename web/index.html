@@ -1,1 +1,130 @@
-<!doctype html><meta charset="utf-8"><title>Orbit Protocol</title><p>Orbit Protocol demo — building.</p>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orbit Protocol — satellite handover simulation</title>
+<meta name="description" content="In-browser miniature simulation of LEO satellite passes, Doppler shift, handover and store-carry-forward delivery.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='15' fill='%232f7f9f'/%3E%3Cellipse cx='32' cy='32' rx='29' ry='12' fill='none' stroke='%23e8a33d' stroke-width='3' transform='rotate(-18 32 32)'/%3E%3Ccircle cx='55' cy='21' r='5' fill='%23e8a33d'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#controls">Skip to controls</a>
+
+<header class="masthead">
+  <div>
+    <p class="eyebrow">Research toy &middot; GeltraxGT</p>
+    <h1>Orbit Protocol</h1>
+    <p class="lede">LEO satellites sweep past ground stations in short passes. A message may have to be
+    <strong>stored on board and carried</strong> until the destination comes into view — while the radio
+    frequency slides up, then down, with the Doppler shift of the pass.</p>
+  </div>
+  <p class="badge" role="note">In-browser simulation<br><span>invented constants, no real orbital mechanics</span></p>
+</header>
+
+<main>
+  <section class="stage-card" aria-label="Simulation stage">
+    <div id="loading" class="loading" role="status">
+      <span class="loading-ring" aria-hidden="true"></span>
+      <span>Preparing orbit&hellip;</span>
+    </div>
+    <canvas id="stage" width="960" height="640" tabindex="0"
+      aria-label="Animated diagram: Earth with source and destination ground stations, satellites moving on orbit arcs, and contact beams during passes. Use the controls, or press Space to pause, arrow keys to step and change speed."
+      aria-describedby="stage-summary"></canvas>
+    <p id="stage-summary" class="sr-only" aria-live="polite"></p>
+    <div class="stage-foot">
+      <span id="clock">Tick 0 &middot; 1 tick = 1 minute (modelling choice)</span>
+      <span id="contact-line">No contact</span>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <section id="controls" class="card" aria-label="Controls">
+      <h2>Policy</h2>
+      <div class="toggle-row" role="group" aria-label="Delivery policy" id="policy-row">
+        <button type="button" data-policy="orbit" aria-pressed="true">Orbit<br><span>store &amp; carry</span></button>
+        <button type="button" data-policy="orbit_no_carry" aria-pressed="false">No carry<br><span>ablation</span></button>
+        <button type="button" data-policy="terrestrial" aria-pressed="false">Terrestrial<br><span>ground links</span></button>
+        <button type="button" data-policy="fixed_relay" aria-pressed="false">Fixed relay<br><span>GEO-like</span></button>
+      </div>
+
+      <h2>Scenario</h2>
+      <div class="toggle-row scenarios" role="group" aria-label="Scenario" id="scenario-row">
+        <button type="button" data-scenario="dense_constellation" aria-pressed="true">Dense constellation</button>
+        <button type="button" data-scenario="sparse_passes" aria-pressed="false">Sparse passes</button>
+        <button type="button" data-scenario="polar_route" aria-pressed="false">Polar route</button>
+        <button type="button" data-scenario="equatorial_gap" aria-pressed="false">Equatorial gap</button>
+        <button type="button" data-scenario="ground_outage" aria-pressed="false">Ground outage</button>
+        <button type="button" data-scenario="burst_traffic" aria-pressed="false">Burst traffic</button>
+      </div>
+      <p class="hint">Same seeded message stream (seed 1) for every policy &amp; scenario, so the comparison is fair.</p>
+
+      <div class="transport">
+        <button type="button" id="play-btn" aria-pressed="true">Pause</button>
+        <button type="button" id="step-btn">Step 1 tick</button>
+        <button type="button" id="reset-btn">Reset</button>
+        <label class="speed">Speed
+          <input id="speed" type="range" min="1" max="10" step="1" value="3" aria-label="Simulation speed">
+        </label>
+      </div>
+      <p class="keys">Keyboard: <kbd>Space</kbd> pause &middot; <kbd>&rarr;</kbd> step &middot; <kbd>&uarr;</kbd>/<kbd>&darr;</kbd> speed &middot; <kbd>1</kbd>&ndash;<kbd>4</kbd> policy &middot; <kbd>R</kbd> reset</p>
+    </section>
+
+    <section class="card" aria-label="Doppler readout">
+      <h2>Doppler shift <span class="h2-note">nearest pass, source station</span></h2>
+      <p class="doppler-value"><span id="doppler-num">+0.0</span> <span class="unit">kHz</span></p>
+      <div class="doppler-bar" aria-hidden="true">
+        <span class="doppler-zero"></span>
+        <span id="doppler-marker"></span>
+      </div>
+      <div class="doppler-scale" aria-hidden="true"><span>&minus;42 receding</span><span>0 overhead</span><span>+42 approaching</span></div>
+      <p id="doppler-words" class="readout-words">No satellite in range of the source station.</p>
+    </section>
+
+    <section class="card" aria-label="Message queues">
+      <h2>Store-carry queues</h2>
+      <p id="queue-words" class="readout-words" aria-live="polite">No messages yet.</p>
+      <dl class="metrics">
+        <div><dt>Delivered</dt><dd id="m-delivered">0</dd></div>
+        <div><dt>Mean latency</dt><dd id="m-latency">&mdash;</dd></div>
+        <div><dt>Handovers</dt><dd id="m-handovers">0</dd></div>
+        <div><dt>Dropped (TTL)</dt><dd id="m-dropped">0</dd></div>
+      </dl>
+      <p id="policy-note" class="hint"></p>
+    </section>
+  </aside>
+</main>
+
+<section class="explainer">
+  <article>
+    <h2>What you are watching</h2>
+    <p>A satellite is only in contact with a ground station for the short arc where it is above that
+    station&rsquo;s horizon. The source and destination are rarely visible to the same satellite at once,
+    so under the <em>orbit</em> policy a message is uploaded during one pass, carried on board (and handed
+    over between satellites when they meet), then downloaded during a later pass over the destination.</p>
+    <p>During a pass the satellite first rushes toward the station and then away from it. That radial
+    velocity shifts the carrier frequency: <strong>positive while approaching, through zero overhead,
+    negative while receding</strong> — watch the readout flip sign mid-pass. A real receiver must track
+    and compensate that slide or lose the link.</p>
+  </article>
+  <article>
+    <h2>Honest expectations</h2>
+    <ul>
+      <li><strong>Terrestrial</strong> wins on latency whenever its ground path is up — try <em>ground outage</em> to break it.</li>
+      <li><strong>Fixed relay</strong> is always visible, so it wins availability in <em>sparse passes</em>, at a constant high latency and a narrow queue.</li>
+      <li><strong>Orbit</strong> only wins where terrestrial is absent or out <em>and</em> passes are frequent enough; sparse passes make its latency brutal.</li>
+      <li><strong>No carry</strong> is the ablation: without storage on board it collapses when simultaneous visibility is rare, and messages drop at their TTL.</li>
+    </ul>
+    <p class="hint">This page is a labelled miniature of the model in the repository contract — same policies,
+    scenarios and seeded stream, scaled down to watch. It is not a link budget, uses no TLEs, and its
+    constants are invented for legibility.</p>
+  </article>
+</section>
+
+<footer>
+  <p>Orbit Protocol &middot; research toy simulation &middot; zero external resources — everything on this page runs locally in your browser.</p>
+</footer>
+
+<script src="orbit.js"></script>
+</body>
+</html>
